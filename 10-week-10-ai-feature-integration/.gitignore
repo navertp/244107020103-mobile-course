@@ -1,0 +1,4 @@
+.env
+.env.local
+campus_notify/.env
+campus_notify/.env.local

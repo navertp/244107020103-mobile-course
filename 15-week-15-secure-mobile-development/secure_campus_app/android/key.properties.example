@@ -1,0 +1,5 @@
+# Salin menjadi android/key.properties untuk release signing produksi (JANGAN di-commit ke Git)
+storePassword=GANTI_DENGAN_STORE_PASSWORD
+keyPassword=GANTI_DENGAN_KEY_PASSWORD
+keyAlias=upload
+storeFile=../upload-keystore.jks

@@ -2,59 +2,69 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'messaging/push_service.dart';
-import 'pages/announcement_page.dart';
-import 'pages/home_page.dart';
-import 'pages/login_page.dart';
-import 'providers/auth_provider.dart';
+
+import 'features/announcements/data/push_handlers.dart';
+import 'features/announcements/presentation/providers/push_providers.dart';
+import 'features/auth/presentation/providers/auth_providers.dart';
 import 'routes.dart';
-
-final container = ProviderContainer();
-final _authRefresh = ValueNotifier<int>(0);
-
-final router = GoRouter(
-  refreshListenable: _authRefresh,
-  redirect: (context, state) {
-    final loggedIn = container.read(authStateProvider).value ?? false;
-    final goingLogin = state.matchedLocation == kRouteLogin;
-    if (!loggedIn && !goingLogin) return kRouteLogin;
-    if (loggedIn && goingLogin) return kRouteHome;
-    return null;
-  },
-  routes: [
-    GoRoute(path: kRouteLogin, builder: (_, __) => const LoginPage()),
-    GoRoute(path: kRouteHome, builder: (_, __) => const HomePage()),
-    GoRoute(
-      path: kRouteAnnouncementPattern,
-      builder: (_, s) => AnnouncementPage(id: s.pathParameters['id'] ?? ''),
-    ),
-  ],
-);
+import 'shared/providers.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
-  registerBackgroundHandler(); // baru
-  await initLocalNotifications();
+  registerBackgroundHandler();
 
-  container.listen(authStateProvider, (_, __) => _authRefresh.value++);
-  runApp(
-    UncontrolledProviderScope(container: container, child: const MyApp()),
+  final container = ProviderContainer(
+    overrides: [
+      tokenRefresherProvider.overrideWith(
+        (ref) => ref.watch(authRepositoryProvider).refresh,
+      ),
+    ],
   );
 
-  // baru: tunggu status login siap, agar deep link tidak terpotong guard route
+  await initLocalNotifications(
+    onNotificationTap: (route) =>
+        container.read(pendingDeepLinkProvider.notifier).setRoute(route),
+  );
+
+  final authRefresh = ValueNotifier<int>(0);
+  container.listen(authStateProvider, (_, _) => authRefresh.value++);
+
+  final router = createRouter(
+    isLoggedIn: () => container.read(authStateProvider).value ?? false,
+    refreshListenable: authRefresh,
+  );
+
+  runApp(
+    UncontrolledProviderScope(
+      container: container,
+      child: MyApp(router: router),
+    ),
+  );
+
   await container.read(authStateProvider.future);
+
+  container.listen(pendingDeepLinkProvider, (_, route) {
+    if (route == null) return;
+    container.read(pendingDeepLinkProvider.notifier).take();
+    router.push(route);
+  });
+  final pendingRoute = container.read(pendingDeepLinkProvider.notifier).take();
+  if (pendingRoute != null) router.push(pendingRoute);
+
   listenForeground((route) => router.push(route));
   await handleTerminated((route) => router.push(route));
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  const MyApp({required this.router, super.key});
+
+  final GoRouter router;
 
   @override
   Widget build(BuildContext context) => MaterialApp.router(
-        title: 'Week 6 - Auth',
-        theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-        routerConfig: router,
-      );
+    title: 'Week 6 - Auth',
+    theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
+    routerConfig: router,
+  );
 }
